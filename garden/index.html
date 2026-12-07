@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Garden You Can Draw</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; color: #253d30; background: #f7f5ee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 66rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1 { font: 500 clamp(2.4rem, 6vw, 4.6rem)/1 Georgia, serif; margin: 0 0 .65rem; letter-spacing: -.045em; }
+  p { margin: 0 0 1rem; }
+  .tools { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; }
+  button { color: inherit; font: inherit; padding: .48rem .65rem; min-height: 2.75rem; border: 1px solid #bcc6b5; border-radius: .4rem; background: #fffdf6; cursor: pointer; }
+  button[aria-pressed="true"] { color: #fffdf6; background: #284d36; border-color: #284d36; }
+  kbd { margin-right: .3em; font-size: .82em; }
+  canvas { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; border-radius: .5rem; outline: 1px solid #b7c3a5; background: #f2f7e5; touch-action: none; user-select: none; cursor: crosshair; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A Garden You Can Draw</h1>
+  <p id="instructions">Drag for ivy. Click or tap to place the other tools. Choose a tool below or use keys 1–8 or F1–F8.</p>
+  <div class="tools" role="group" aria-label="Garden drawing tools">
+    <button type="button" data-tool="1" aria-pressed="true"><kbd>1</kbd>Green ivy</button>
+    <button type="button" data-tool="2" aria-pressed="false"><kbd>2</kbd>Blue flower</button>
+    <button type="button" data-tool="3" aria-pressed="false"><kbd>3</kbd>Hummingbird</button>
+    <button type="button" data-tool="4" aria-pressed="false"><kbd>4</kbd>Yellow flower</button>
+    <button type="button" data-tool="5" aria-pressed="false"><kbd>5</kbd>Cucumber</button>
+    <button type="button" data-tool="6" aria-pressed="false"><kbd>6</kbd>Purple flower</button>
+    <button type="button" data-tool="7" aria-pressed="false"><kbd>7</kbd>Bumblebee</button>
+    <button type="button" data-tool="8" aria-pressed="false"><kbd>8</kbd>Tomato</button>
+  </div>
+  <canvas id="garden" width="960" height="600" aria-label="Garden drawing canvas" aria-describedby="instructions"></canvas>
+</main>
+<script>
+'use strict';
+
+const canvas = document.querySelector('#garden');
+const ink = canvas.getContext('2d');
+const buttons = [...document.querySelectorAll('[data-tool]')];
+const leafSpacing = 19;
+let selectedTool = 1;
+let activePointer = null;
+let vineX, vineY, leafSide, distanceSinceLeaf;
+
+function selectTool(tool) {
+  selectedTool = tool;
+  activePointer = null;
+  for (const button of buttons) {
+    button.setAttribute('aria-pressed', Number(button.dataset.tool) === tool);
+  }
+}
+
+for (const button of buttons) {
+  button.addEventListener('click', () => selectTool(Number(button.dataset.tool)));
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat) return;
+  const shortcut = /^F?([1-8])$/.exec(event.key);
+  if (shortcut) {
+    event.preventDefault();
+    selectTool(Number(shortcut[1]));
+  }
+});
+
+function canvasPoint(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - bounds.left) * canvas.width / bounds.width,
+    y: (event.clientY - bounds.top) * canvas.height / bounds.height
+  };
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary || event.button !== 0) return;
+  const { x, y } = canvasPoint(event);
+
+  if (selectedTool === 1) {
+    activePointer = event.pointerId;
+    canvas.setPointerCapture(event.pointerId);
+    vineX = x;
+    vineY = y;
+    leafSide = 1;
+    distanceSinceLeaf = 0;
+    return;
+  }
+
+  // One stamp per press. Moving the pointer only draws when ivy is selected.
+  stampTools[selectedTool](x, y);
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerId !== activePointer) return;
+  const { x, y } = canvasPoint(event);
+  const dx = x - vineX;
+  const dy = y - vineY;
+  const segmentLength = Math.hypot(dx, dy);
+  if (segmentLength === 0) return;
+
+  line('#326431', 3, vineX, vineY, x, y);
+  const direction = Math.atan2(dy, dx);
+  let nextLeafAt = leafSpacing - distanceSinceLeaf;
+
+  while (nextLeafAt <= segmentLength) {
+    const position = nextLeafAt / segmentLength;
+    drawIvyLeaf(vineX + dx * position, vineY + dy * position, direction, leafSide);
+    leafSide *= -1;
+    nextLeafAt += leafSpacing;
+  }
+
+  distanceSinceLeaf = leafSpacing + segmentLength - nextLeafAt;
+  vineX = x;
+  vineY = y;
+});
+
+function endStroke(event) {
+  if (event.pointerId === activePointer) activePointer = null;
+}
+
+canvas.addEventListener('pointerup', endStroke);
+canvas.addEventListener('pointercancel', endStroke);
+canvas.addEventListener('lostpointercapture', endStroke);
+
+// These helpers turn simple geometry into the shapes used by each tool.
+function ellipse(color, x, y, width, height) {
+  ink.beginPath();
+  ink.ellipse(x, y, width / 2, height / 2, 0, 0, Math.PI * 2);
+  ink.fillStyle = color;
+  ink.fill();
+}
+
+function line(color, width, x1, y1, x2, y2) {
+  ink.beginPath();
+  ink.moveTo(x1, y1);
+  ink.lineTo(x2, y2);
+  ink.strokeStyle = color;
+  ink.lineWidth = width;
+  ink.lineCap = 'round';
+  ink.stroke();
+}
+
+function triangle(color, x1, y1, x2, y2, x3, y3) {
+  ink.beginPath();
+  ink.moveTo(x1, y1);
+  ink.lineTo(x2, y2);
+  ink.lineTo(x3, y3);
+  ink.closePath();
+  ink.fillStyle = color;
+  ink.fill();
+}
+
+function drawIvyLeaf(x, y, direction, side) {
+  ink.save();
+  ink.translate(x, y);
+  ink.rotate(direction);
+  ink.scale(1, side);
+
+  ink.beginPath();
+  ink.moveTo(0, 0);
+  ink.bezierCurveTo(-9, -2, -12, -10, -10, -16);
+  ink.bezierCurveTo(-5, -17, -4, -13, -2, -14);
+  ink.bezierCurveTo(-4, -21, 3, -27, 8, -31);
+  ink.bezierCurveTo(9, -24, 14, -20, 9, -14);
+  ink.bezierCurveTo(13, -17, 16, -16, 18, -13);
+  ink.bezierCurveTo(15, -5, 6, -3, 0, 0);
+  ink.closePath();
+  ink.fillStyle = '#2f773b';
+  ink.fill();
+  line('#8bb564', 1, 0, 0, 7, -24);
+  ink.restore();
+}
+
+function drawFlower(x, y, petalColor, petalCount) {
+  ink.save();
+  ink.translate(x, y);
+  line('#387b3b', 3, 0, 0, 0, 35);
+  ellipse('#468f44', -7, 24, 15, 7);
+  ellipse('#468f44', 7, 30, 15, 7);
+
+  for (let petal = 0; petal < petalCount; petal++) {
+    ink.save();
+    ink.rotate(Math.PI * 2 * petal / petalCount);
+    ellipse(petalColor, 0, -12, 11, 17);
+    ink.restore();
+  }
+
+  ellipse('#a65e25', 0, 0, 12, 12);
+  ellipse('#ffe480', -2, -2, 5, 5);
+  ink.restore();
+}
+
+function drawHummingbird(x, y) {
+  ink.save();
+  ink.translate(x, y);
+  triangle('#1d656c', -14, 2, -40, 10, -18, 15);
+
+  ink.beginPath();
+  ink.moveTo(-10, 3);
+  ink.bezierCurveTo(-27, -8, -33, -25, -29, -36);
+  ink.bezierCurveTo(-15, -28, -5, -16, 0, 0);
+  ink.closePath();
+  ink.fillStyle = 'rgba(105, 179, 181, .84)';
+  ink.fill();
+
+  ellipse('#279970', -4, 4, 37, 19);
+  ellipse('#279970', 12, -3, 16, 16);
+  ellipse('#d5427b', 12, 5, 10, 8);
+  line('#253134', 2, 19, -4, 42, -9);
+  ellipse('#172828', 14, -6, 4, 4);
+  ellipse('#ffffff', 15, -7, 1.5, 1.5);
+  ink.restore();
+}
+
+function drawCucumber(x, y) {
+  ink.save();
+  ink.translate(x, y);
+  ink.rotate(-Math.PI / 7);
+
+  ink.beginPath();
+  ink.roundRect(-27, -10, 54, 20, 10);
+  ink.fillStyle = '#2e6c30';
+  ink.fill();
+  ink.beginPath();
+  ink.roundRect(-23, -7, 44, 11, 6);
+  ink.fillStyle = '#599e46';
+  ink.fill();
+
+  const speckles = [[-16, -2], [-8, 4], [0, -4], [9, 3], [18, -2]];
+  for (const [spotX, spotY] of speckles) {
+    ellipse('#b1cc75', spotX, spotY, 2.5, 2.5);
+  }
+  line('#346d34', 2, 26, 0, 32, -4);
+  ink.restore();
+}
+
+function drawBumblebee(x, y) {
+  ink.save();
+  ink.translate(x, y);
+  ellipse('rgba(145, 191, 217, .75)', -7, -10, 14, 22);
+  ellipse('rgba(145, 191, 217, .75)', 5, -12, 13, 20);
+  ellipse('#fcbd2e', 0, 3, 32, 20);
+  ellipse('#2b2421', -8, 3, 7, 17);
+  ellipse('#2b2421', 2, 3, 7, 19);
+  ellipse('#2b2421', 13, 2, 13, 13);
+  line('#2b2421', 1.5, 14, -3, 19, -10);
+  line('#2b2421', 1.5, 17, -2, 23, -6);
+  ellipse('#ffffff', 16, 0, 3, 3);
+  ink.restore();
+}
+
+function drawTomato(x, y) {
+  ellipse('#d7362a', x, y, 42, 36);
+  ellipse('#ff8b6c', x - 10, y - 5, 9, 12);
+  triangle('#337435', x - 14, y - 13, x, y - 8, x - 3, y - 21);
+  triangle('#337435', x + 14, y - 14, x, y - 8, x + 4, y - 20);
+  ink.fillStyle = '#337435';
+  ink.fillRect(x - 2, y - 24, 4, 11);
+}
+
+const stampTools = {
+  2: (x, y) => drawFlower(x, y, '#4a87e0', 6),
+  3: drawHummingbird,
+  4: (x, y) => drawFlower(x, y, '#ffcd31', 9),
+  5: drawCucumber,
+  6: (x, y) => drawFlower(x, y, '#9851be', 5),
+  7: drawBumblebee,
+  8: drawTomato
+};
+</script>
+</body>
+</html>
