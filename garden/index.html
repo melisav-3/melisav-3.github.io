@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>I love growing a garden, creating art and making things, and I love to share it with others so I created a digital garden where you can make something of your own, save it and share it</title>
+<title>A Digital Garden</title>
 <style>
   :root { color-scheme: light; font-family: system-ui, sans-serif; color: #253d30; background: #f7f5ee; }
   * { box-sizing: border-box; }
@@ -20,7 +20,7 @@
 </head>
 <body>
 <main>
-  <h1>A Garden You Can Draw</h1>
+  <h1>I love growing a garden, creating art and making things, and I love to share it with others so I created a digital garden where you can make something of your own, save it and share it</h1>
   <p id="instructions">Drag for ivy. Click or tap to place the other tools. Choose a tool below or use keys 1–8 or F1–F8.</p>
   <div class="tools" role="group" aria-label="Garden drawing tools">
     <button type="button" data-tool="1" aria-pressed="true"><kbd>1</kbd>Green ivy</button>
@@ -33,6 +33,35 @@
     <button type="button" data-tool="8" aria-pressed="false"><kbd>8</kbd>Tomato</button>
   </div>
   <canvas id="garden" width="960" height="600" aria-label="Garden drawing canvas" aria-describedby="instructions"></canvas>
+  <button type="button" id="save-garden">Save Garden as JPEG</button>
+<script>
+document.getElementById('save-garden').addEventListener('click', () => {
+  const garden = document.getElementById('garden');
+  const picture = document.createElement('canvas');
+  picture.width = garden.width;
+  picture.height = garden.height;
+
+  const brush = picture.getContext('2d');
+  brush.fillStyle = '#f2f7e5';
+  brush.fillRect(0, 0, picture.width, picture.height);
+  brush.drawImage(garden, 0, 0);
+
+  const now = new Date();
+  const pad = number => String(number).padStart(2, '0');
+  const date = [
+    now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())
+  ].join('-');
+  const time = [
+    pad(now.getHours()), pad(now.getMinutes()), pad(now.getSeconds()),
+    String(now.getMilliseconds()).padStart(3, '0')
+  ].join('-');
+
+  const download = document.createElement('a');
+  download.href = picture.toDataURL('image/jpeg', 0.95);
+  download.download = 'MV-garden-' + date + '_' + time + '.jpg';
+  download.click();
+});
+</script>  
 </main>
 <script>
 'use strict';
